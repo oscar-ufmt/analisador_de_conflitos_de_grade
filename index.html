@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UFMT | Gestor de horários Planos de Estudos</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="app" v-cloak @keyup.esc="selectedSubject = null">
+    <header class="main-header">
+        <div class="header-container">
+            <div class="brand"><h1>UFMT</h1><span>Gestor de horários Planos de Estudos</span></div>
+            <div class="controles">
+                <div class="select-group">
+                    <label>Demanda Alunos:</label>
+                    <button @click="triggerInputDemanda" class="btn-outline" :class="{ 'btn-success-active': demandaCarregada }">
+                        {{ demandaCarregada ? '✅ Ativa' : '👤 Importar' }}
+                    </button>
+                    <input type="file" ref="fileDemanda" @change="lerArquivoDemanda" hidden accept=".json">
+                </div>
+                <div class="select-group">
+                    <label>Período:</label>
+                    <select v-model="periodoSelecionado">
+                        <option v-for="p in periodos" :key="p" :value="p">{{p}}</option>
+                    </select>
+                </div>
+                <div class="select-group">
+                    <label>PPC:</label>
+                    <select v-model="filtroPPC">
+                        <option value="20251">PPC 2025/1</option>
+                        <option value="20261">PPC 2026/1</option>
+                    </select>
+                </div>
+                <div class="select-group">
+                    <label>Semestre:</label>
+                    <select v-model="filtroSemestre">
+                        <option v-for="n in 8" :value="n">{{n}}º Semestre</option>
+                    </select>
+                </div>
+                <div class="btns-header">
+                    <button @click="exportarJSON" class="btn-outline">💾 Salvar</button>
+                    <button @click="triggerInputGrade" class="btn-outline">📂 Abrir</button>
+                    <input type="file" ref="fileGrade" @change="lerArquivoGrade" hidden accept=".json">
+                    <button @click="resetar" class="btn-danger-outline">Resetar</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="app-layout">
+        <aside class="sidebar">
+            <h4>Disciplinas</h4>
+            <label class="config-box"><input type="checkbox" v-model="filtroApenasDemanda"> Apenas com demanda 👤</label>
+
+            <div id="listaDisciplinas" style="margin-top: 15px;">
+                <div v-for="d in disciplinasFiltradas" :key="d.codigo"
+                     class="card-disc-item"
+                     :class="{ 'selected': selectedSubject?.codigo === d.codigo, 'has-demand': getListaAlunos(d.codigo).length > 0 }"
+                     draggable="true"
+                     @dragstart="onDragStartExternal($event, d)"
+                     @click="toggleSelection(d)">
+
+                    <div style="display: flex; justify-content: space-between;">
+                        <strong>{{ d.codigo }}</strong>
+                        <span v-if="getListaAlunos(d.codigo).length > 0" class="badge">👤 {{ getListaAlunos(d.codigo).length }}</span>
+                    </div>
+                    <div class="disc-name-text">{{ d.nome }}</div>
+
+                    <!-- Alunos na Sidebar -->
+                    <div class="student-list-container sidebar-list" v-if="getListaAlunos(d.codigo).length > 0">
+                        <ul class="student-list">
+                            <li v-for="aluno in getListaAlunos(d.codigo)" :key="aluno">{{ aluno }}</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <section class="grid-content">
+            <div class="conflicts-panel" v-if="conflitosDetectados.length > 0">
+                <div v-for="(c, i) in conflitosDetectados" :key="i" class="conflict-item">
+                    ⚠️ {{ c.msg }} ({{ c.dia }} {{ c.horario }})
+                </div>
+            </div>
+
+            <table class="horario-table">
+                <thead>
+                <tr><th style="width: 100px;">Horário</th><th v-for="dia in dias">{{dia}}</th></tr>
+                </thead>
+                <tbody>
+                <tr v-for="h in horarios" :key="h.id">
+                    <td class="time-label-cell">{{ h.label }}</td>
+                    <td v-for="dia in dias" :key="dia"
+                        :class="{'highlight-cell': selectedSubject}"
+                        @click="cellClicked(dia, h.id)"
+                        @dragover.prevent @drop="onDrop($event, dia, h.id)">
+
+                        <div class="drop-zone">
+                            <div v-for="aula in getAulasNoSlot(dia, h.id)" :key="aula.uid"
+                                 class="aula-box" draggable="true"
+                                 @dragstart="onDragStartInternal($event, aula)"
+                                 :style="{ backgroundColor: getColor(aula.semestre), borderLeftColor: 'var(--primary)' }"
+                                 @click.stop="abrirEdicao(aula)">
+
+                                <button class="btn-del" @click.stop="removerAula(aula.uid)">&times;</button>
+                                <span class="turma-tag">{{ aula.turma }}</span>
+
+                                <div class="aula-code">{{ aula.codigo }}</div>
+                                <div class="aula-name">{{ aula.nome }}</div>
+
+                                <div class="student-list-container" v-if="getListaAlunos(aula.codigo).length > 0">
+                                    <ul class="student-list">
+                                        <li v-for="aluno in getListaAlunos(aula.codigo)" :key="aluno">{{ aluno }}</li>
+                                    </ul>
+                                </div>
+                                <div class="aula-info">P: {{ aula.professor }}<br>S: {{ aula.sala }}</div>
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+
+            <div class="matriz-resumo">
+                <h3>Conferência de Oferta (PPC)</h3>
+                <div v-for="ppc in ['20251', '20261']" :key="ppc" class="ppc-row" :class="'p' + ppc">
+                    <div class="ppc-label-v">PPC {{ ppc }}</div>
+                    <div class="ppc-sems-container">
+                        <div v-for="s in getSemestresOfertados(ppc)" :key="s" class="matriz-sem-col" :style="{backgroundColor: getColor(s)}">
+                            <header>{{ s }}º Sem</header>
+                            <div v-for="d in getDisciplinasPorPPCeSem(ppc, s)" :key="d.codigo" class="item-matriz" :class="{ 'ok': estaAlocada(d.codigo) }">
+                                {{ estaAlocada(d.codigo) ? '✅' : '❌' }} {{ d.nome }}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Modal -->
+    <div class="modal-overlay" v-if="showModal" @click.self="showModal = false">
+        <div class="modal-content">
+            <h4>Configurar Aula</h4>
+            <div class="config-grid">
+                <div class="field"><label>Turma:</label><input v-model="aulaEditando.turma"></div>
+                <div class="field"><label>Professor:</label><input v-model="aulaEditando.professor"></div>
+                <div class="field"><label>Sala/Local:</label><input v-model="aulaEditando.sala"></div>
+            </div>
+            <div style="display: flex; gap: 10px; margin-top: 20px;">
+                <button @click="showModal = false" class="btn-outline" style="flex: 1;">Cancelar</button>
+                <button @click="salvarAula" class="btn-primary-full" style="flex: 2;">Confirmar</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="js/app.js"></script>
+</body>
+</html>
