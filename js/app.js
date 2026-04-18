@@ -70,9 +70,20 @@ createApp({
         try {
             const res = await fetch('data/disciplinas_obrigatorias.json');
             this.disciplinas = await res.json();
+
             const saved = localStorage.getItem('UFMT_SISTEMA_V12');
-            this.grade = saved ? JSON.parse(saved) : [];
-        } catch (e) { this.grade = []; }
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                // PROTEÇÃO: Verifica se o que está salvo é realmente um Array
+                // Se for um Objeto antigo (legado), ele ignora e começa um Array vazio []
+                this.grade = Array.isArray(parsed) ? parsed : [];
+            } else {
+                this.grade = [];
+            }
+        } catch (e) {
+            console.error("Erro ao carregar dados oficiais.");
+            this.grade = [];
+        }
     },
     methods: {
         getSemestresOfertados(ppc) { return this.REGRAS_OFERTA[this.periodoSelecionado]?.[ppc] || []; },
@@ -111,7 +122,14 @@ createApp({
             };
             r.readAsText(e.target.files[0]);
         },
-        getAulasNoSlot(dia, hId) { return this.grade.filter(a => a.dia === dia && a.horaId === hId && a.periodo === this.periodoSelecionado); },
+        getAulasNoSlot(dia, hId) {
+            // PROTEÇÃO EXTRA: Garante que this.grade seja array antes de filtrar
+            if (!Array.isArray(this.grade)) {
+                this.grade = [];
+                return [];
+            }
+            return this.grade.filter(a => a.dia === dia && a.horaId === hId && a.periodo === this.periodoSelecionado);
+        },
         salvarAula() { this.grade = this.grade.filter(a => a.uid !== this.aulaEditando.uid); this.grade.push({ ...this.aulaEditando }); this.persistir(); this.showModal = false; },
         abrirEdicao(a) { this.aulaEditando = { ...a }; this.showModal = true; },
         removerAula(uid) { if (confirm("Remover?")) { this.grade = this.grade.filter(a => a.uid !== uid); this.persistir(); } },
